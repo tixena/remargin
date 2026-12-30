@@ -1,5 +1,8 @@
 //! Tests for batch comment operations.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use std::path::{Path, PathBuf};
 
 use os_shim::System as _;
@@ -7,6 +10,7 @@ use os_shim::mock::MemorySystem;
 
 use serde_json::json;
 
+use crate::config::registry::RegistryFile;
 use crate::config::{Mode, ResolvedConfig};
 use crate::crypto::compute_checksum;
 use crate::frontmatter;
@@ -72,6 +76,7 @@ fn open_config() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,
@@ -1330,6 +1335,7 @@ fn batch_registered_caller_config() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

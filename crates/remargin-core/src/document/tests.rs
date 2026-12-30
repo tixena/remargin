@@ -1,5 +1,8 @@
 //! Tests for the document access layer.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -7,6 +10,7 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use os_shim::System as _;
 use os_shim::mock::MemorySystem;
 
+use crate::config::registry::RegistryFile;
 use crate::config::{Mode, ResolvedConfig};
 use crate::document::{
     self, RmDirReport, RmOutcome, RmResult, WriteOptions, WriteProjection, allowlist,
@@ -93,6 +97,7 @@ fn config_with_ignore(patterns: Vec<String>) -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,
@@ -112,6 +117,7 @@ fn open_config() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

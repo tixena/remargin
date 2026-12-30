@@ -1,11 +1,15 @@
 //! Unit tests for [`crate::activity::gather_activity`].
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use os_shim::mock::MemorySystem;
 
 use crate::activity::{Change, FileChanges, gather_activity};
+use crate::config::registry::RegistryFile;
 use crate::config::{Mode, ResolvedConfig};
 use crate::parser::AuthorType;
 
@@ -20,6 +24,7 @@ fn caller(identity: &str) -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

@@ -1,6 +1,9 @@
 //! The handlers of the generated server: each tool's body, reading its typed arguments and
 //! answering its typed success.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use core::future::{Future, ready};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -731,6 +734,7 @@ fn doctor_now(ctx: &RequestContext<'_>, req: &DoctorArgs) -> Result<DoctorReport
         ctx.base_dir,
         &user_settings_file,
         &checks,
+        &ctx.config.registry_source,
     )?)
 }
 
@@ -1519,6 +1523,7 @@ fn whoami_now(ctx: &RequestContext<'_>) -> Result<IdentityReport, RemarginError>
         ctx.system,
         ctx.base_dir,
         &IdentityFlags::default(),
+        Arc::clone(&ctx.config.registry_source),
     )?)
 }
 

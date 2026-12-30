@@ -37,8 +37,8 @@ use crate::linter;
 use crate::operations::batch::{apply_batch_auto_ack, refuse_unknown_fields};
 use crate::operations::sign;
 use crate::operations::{
-    apply_sandbox_entry, change_comment, collapse_body_segments, collect_descendants,
-    remove_comment_segments, resolve_thread,
+    apply_sandbox_entry, build_effective_to, change_comment, collapse_body_segments,
+    collect_descendants, remove_comment_segments, resolve_thread,
 };
 use crate::parser::{
     self, AcknowledgmentDraft, AuthorType, Comment, CommentDraft, ParsedDocument, Segment,
@@ -276,6 +276,7 @@ pub fn project_ack(
     comment_ids: &[&str],
     remove: bool,
 ) -> Result<(ParsedDocument, ParsedDocument)> {
+    config.ensure_can_write(system, path)?;
     let identity = config
         .identity
         .as_deref()
@@ -341,6 +342,7 @@ pub fn project_batch(
     config: &ResolvedConfig,
     operations: &[ProjectBatchOp],
 ) -> Result<(ParsedDocument, ParsedDocument)> {
+    config.ensure_can_write(system, path)?;
     let identity = config
         .identity
         .as_deref()
@@ -467,6 +469,7 @@ pub fn project_comment(
     config: &ResolvedConfig,
     params: &ProjectCommentParams<'_>,
 ) -> Result<(ParsedDocument, ParsedDocument)> {
+    config.ensure_can_write(system, path)?;
     let identity = config
         .identity
         .as_deref()
@@ -507,23 +510,7 @@ pub fn project_comment(
         .map(|fname| format!("{}/{fname}", config.assets_dir))
         .collect();
 
-    let effective_to: Vec<String> = {
-        let parent_author = params
-            .reply_to
-            .and_then(|pid| after.find_comment(pid))
-            .map(|parent| parent.author.clone());
-
-        let mut result: Vec<String> = Vec::new();
-        if let Some(author) = parent_author {
-            result.push(author);
-        }
-        for recipient in params.to {
-            if !result.contains(recipient) {
-                result.push(recipient.clone());
-            }
-        }
-        result
-    };
+    let effective_to = build_effective_to(&after, params.reply_to, params.to);
 
     let now = Timestamp::now();
     let comment = CommentDraft {
@@ -604,6 +591,7 @@ pub fn project_delete(
     config: &ResolvedConfig,
     comment_ids: &[&str],
 ) -> Result<(ParsedDocument, ParsedDocument)> {
+    config.ensure_can_write(system, path)?;
     let caller = config.caller_info();
     let caller_identity = caller
         .identity_name
@@ -659,6 +647,7 @@ pub fn project_edit(
     comment_id: &str,
     new_content: &str,
 ) -> Result<(ParsedDocument, ParsedDocument)> {
+    config.ensure_can_write(system, path)?;
     let (before, mut after) = parse_file_twice(system, path)?;
 
     // Keyed on the editor rather than the comment's original author,
@@ -703,8 +692,9 @@ pub fn project_edit(
 pub fn project_purge(
     system: &dyn System,
     path: &Path,
-    _config: &ResolvedConfig,
+    config: &ResolvedConfig,
 ) -> Result<(ParsedDocument, ParsedDocument)> {
+    config.ensure_can_write(system, path)?;
     let (before, mut after) = parse_file_twice(system, path)?;
 
     after.segments.retain(|seg| matches!(seg, Segment::Body(_)));
@@ -734,6 +724,7 @@ pub fn project_react(
     emoji: &str,
     remove: bool,
 ) -> Result<(ParsedDocument, ParsedDocument)> {
+    config.ensure_can_write(system, path)?;
     let identity = config
         .identity
         .as_deref()
@@ -789,6 +780,7 @@ pub fn project_sign(
     config: &ResolvedConfig,
     selection: &sign::SignSelection,
 ) -> Result<(ParsedDocument, ParsedDocument)> {
+    config.ensure_can_write(system, path)?;
     let identity = config
         .identity
         .as_deref()
@@ -849,6 +841,7 @@ pub fn project_sandbox_add(
     path: &Path,
     config: &ResolvedConfig,
 ) -> Result<(ParsedDocument, ParsedDocument)> {
+    config.ensure_can_write(system, path)?;
     let identity = config
         .identity
         .as_deref()
@@ -889,6 +882,7 @@ pub fn project_sandbox_remove(
     path: &Path,
     config: &ResolvedConfig,
 ) -> Result<(ParsedDocument, ParsedDocument)> {
+    config.ensure_can_write(system, path)?;
     let identity = config
         .identity
         .as_deref()

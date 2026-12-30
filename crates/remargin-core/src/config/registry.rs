@@ -22,9 +22,30 @@
 extern crate alloc;
 
 use alloc::collections::BTreeMap;
+use core::fmt::Debug;
+use std::path::Path;
 
+use anyhow::{Error, Result};
+use os_shim::System;
 use serde::{Deserialize, Serialize};
+use thiserror::Error as ThisError;
 use tixschema::model_schema;
+
+use crate::config::load_registry;
+use crate::parser::AuthorType;
+
+/// Where the registry of a realm comes from.
+///
+/// An operation asks again for each realm it reaches, so a participant revoked in the source is
+/// refused by the next operation.
+pub trait RegistrySource: Debug + Send + Sync {
+    /// The registry that governs `start_dir`, or `None` when it has none.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the registry cannot be read.
+    fn registry(&self, system: &dyn System, start_dir: &Path) -> Result<Option<Registry>>;
+}
 
 /// JSON projection of a registry participant for `registry show --json`.
 #[model_schema]
@@ -61,6 +82,32 @@ pub struct RegistryParticipant {
     pub pubkeys: Vec<String>,
     #[serde(default = "default_status")]
     pub status: RegistryParticipantStatus,
+}
+
+/// The registry as the nearest `.remargin-registry.yaml` at or above the folder asked for.
+#[derive(Debug, Clone, Copy, Default)]
+#[non_exhaustive]
+pub struct RegistryFile;
+
+/// A fault of [`RegistryFile`], told apart from the failure of any other source. It reads as the
+/// error it carries.
+#[derive(Debug, ThisError)]
+#[error(transparent)]
+pub(crate) struct RegistryFileFault(Error);
+
+/// The refusal of a realm whose `.remargin.yaml` says `registry: supplied`.
+#[derive(Debug, Clone, Copy, ThisError)]
+#[error("the registry of this realm is supplied by a program, and this command cannot read it")]
+#[non_exhaustive]
+pub struct RegistrySupplied;
+
+/// The value of the `registry:` key of a `.remargin.yaml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum RegistryOrigin {
+    /// A program answers the registry through its own [`RegistrySource`]; no file does.
+    Supplied,
 }
 
 /// Status of a participant as rendered in `registry show --json`.
@@ -103,6 +150,32 @@ impl ParticipantView {
     }
 }
 
+impl RegistrySource for RegistryFile {
+    fn registry(&self, system: &dyn System, start_dir: &Path) -> Result<Option<Registry>> {
+        load_registry(system, start_dir).map_err(|err| {
+            if err.is::<RegistrySupplied>() {
+                err
+            } else {
+                RegistryFileFault(err).into()
+            }
+        })
+    }
+}
+
+impl RegistryParticipant {
+    /// An active participant with no display name.
+    #[must_use = "the return value is the only result of this call"]
+    pub fn active(author_type: &AuthorType, pubkeys: Vec<String>) -> Self {
+        Self {
+            added: None,
+            author_type: author_type.as_str().to_owned(),
+            display_name: None,
+            pubkeys,
+            status: RegistryParticipantStatus::Active,
+        }
+    }
+}
+
 impl Registry {
     /// Return `true` iff `id` is present in the registry **and** active.
     ///
@@ -113,6 +186,12 @@ impl Registry {
         self.participants
             .get(id)
             .is_some_and(|p| p.status == RegistryParticipantStatus::Active)
+    }
+
+    /// A registry of `participants`, each under its id.
+    #[must_use = "the return value is the only result of this call"]
+    pub const fn new(participants: BTreeMap<String, RegistryParticipant>) -> Self {
+        Self { participants }
     }
 }
 

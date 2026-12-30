@@ -12,6 +12,9 @@
 #[cfg(test)]
 mod tests;
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -25,6 +28,7 @@ use crate::config::permissions::resolve::{
     PermissionsLintError, ResolvedTrustedRoot, TrustedRootEscape, find_trusted_root_escapes,
     lint_permissions_in_parents, resolve_permissions, trusted_root_anchor,
 };
+use crate::config::registry::RegistrySource;
 use crate::config::{Mode, ResolvedConfig};
 use crate::operations::sandbox;
 use crate::parser::AuthorType;
@@ -589,6 +593,7 @@ pub fn run_doctor(
     cwd: &Path,
     user_settings_file: &Path,
     checks: &HashSet<CheckName>,
+    registry_source: &Arc<dyn RegistrySource>,
 ) -> Result<DoctorReport> {
     // Same file `install --local` writes, so a local install is visible.
     let project_settings_file = cwd.join(".claude/settings.json");
@@ -675,6 +680,7 @@ pub fn run_doctor(
             cwd,
             checks,
             &settings_files,
+            registry_source,
         )?);
     }
 
@@ -710,6 +716,7 @@ fn resolve_dependent_findings(
     cwd: &Path,
     checks: &HashSet<CheckName>,
     settings_files: &[PathBuf],
+    registry_source: &Arc<dyn RegistrySource>,
 ) -> Result<Vec<DoctorFinding>> {
     let mut findings = Vec::new();
     if checks.contains(&CheckName::LeftoverRules) {
@@ -720,10 +727,10 @@ fn resolve_dependent_findings(
         )?);
     }
     if checks.contains(&CheckName::IdentityKey) {
-        findings.extend(identity_key_findings(system, cwd)?);
+        findings.extend(identity_key_findings(system, cwd, registry_source)?);
     }
     if checks.contains(&CheckName::StaleSandbox) {
-        findings.extend(stale_sandbox_findings(system, cwd)?);
+        findings.extend(stale_sandbox_findings(system, cwd, registry_source)?);
     }
     if checks.contains(&CheckName::TrustedRootMissing) {
         findings.extend(trusted_root_missing_findings(system, cwd)?);
@@ -1194,6 +1201,21 @@ fn leftover_finding(rule: &str, file: &Path, reason: &LeftoverReason) -> DoctorF
     .into()
 }
 
+/// The config of `cwd` with no identity flag, over the registry the caller of doctor uses.
+fn resolve_here(
+    system: &dyn System,
+    cwd: &Path,
+    registry_source: &Arc<dyn RegistrySource>,
+) -> Result<ResolvedConfig> {
+    ResolvedConfig::resolve_with_registry(
+        system,
+        cwd,
+        &IdentityFlags::default(),
+        None,
+        Arc::clone(registry_source),
+    )
+}
+
 /// Read-only diagnostics over the realm's resolved signing identity.
 ///
 /// Two failure modes that pass identity resolution but bite at op time:
@@ -1201,8 +1223,12 @@ fn leftover_finding(rule: &str, file: &Path, reason: &LeftoverReason) -> DoctorF
 /// agent identity whose key resolves under the user's `~/.ssh`. The
 /// `key:`-is-`None` case is deliberately not reported — that is already a
 /// hard `validate_identity` error, surfaced when the config resolves.
-fn identity_key_findings(system: &dyn System, cwd: &Path) -> Result<Vec<DoctorFinding>> {
-    let config = ResolvedConfig::resolve(system, cwd, &IdentityFlags::default(), None)?;
+fn identity_key_findings(
+    system: &dyn System,
+    cwd: &Path,
+    registry_source: &Arc<dyn RegistrySource>,
+) -> Result<Vec<DoctorFinding>> {
+    let config = resolve_here(system, cwd, registry_source)?;
     let mut findings = Vec::new();
     let (Some(identity), Some(key_path)) = (config.identity.as_deref(), config.key_path.as_deref())
     else {
@@ -1308,8 +1334,12 @@ fn agent_key_under_ssh_finding(identity: &str, key_path: &Path) -> DoctorFinding
 /// resolved registry is stale staging that never clears on its own. The
 /// scan reuses the sandbox walk's visibility/parse filtering and skips
 /// unreadable or unparseable files without aborting.
-fn stale_sandbox_findings(system: &dyn System, cwd: &Path) -> Result<Vec<DoctorFinding>> {
-    let config = ResolvedConfig::resolve(system, cwd, &IdentityFlags::default(), None)?;
+fn stale_sandbox_findings(
+    system: &dyn System,
+    cwd: &Path,
+    registry_source: &Arc<dyn RegistrySource>,
+) -> Result<Vec<DoctorFinding>> {
+    let config = resolve_here(system, cwd, registry_source)?;
     let Some(registry) = config.registry.as_ref() else {
         return Ok(Vec::new());
     };

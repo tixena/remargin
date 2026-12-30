@@ -2,9 +2,11 @@
 
 extern crate alloc;
 
+use alloc::sync::Arc;
 use jiff::Timestamp;
 use serde_yaml::{Mapping, Value};
 
+use crate::config::registry::RegistryFile;
 use crate::config::{Mode, ResolvedConfig};
 use crate::frontmatter::{
     add_sandbox_entry_for, ensure_frontmatter, ensure_frontmatter_authored,
@@ -38,6 +40,7 @@ fn test_config() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,
@@ -504,6 +507,7 @@ fn no_identity_no_author() {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

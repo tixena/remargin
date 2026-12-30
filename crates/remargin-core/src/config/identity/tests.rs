@@ -3,6 +3,7 @@
 extern crate alloc;
 
 use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
 use std::path::{Path, PathBuf};
 
 use os_shim::mock::MemorySystem;
@@ -10,7 +11,9 @@ use os_shim::mock::MemorySystem;
 use crate::config::Mode;
 use crate::config::ResolvedConfig;
 use crate::config::identity::{IdentityFlags, IdentityReport, IdentitySource, resolve_identity};
-use crate::config::registry::{Registry, RegistryParticipant, RegistryParticipantStatus};
+use crate::config::registry::{
+    Registry, RegistryFile, RegistryParticipant, RegistryParticipantStatus,
+};
 use crate::parser::AuthorType;
 
 fn registry_with(author: &str, status: RegistryParticipantStatus) -> Registry {
@@ -687,6 +690,7 @@ fn config_with(identity: Option<&str>, author_type: Option<AuthorType>) -> Resol
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

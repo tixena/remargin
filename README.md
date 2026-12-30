@@ -726,6 +726,17 @@ participants:
     status: active
 ```
 
+#### A registry supplied by a program
+
+A program built on `remargin-core` can answer the registry itself, for example from the accounts in its database, through `RegistrySource` and `ResolvedConfig::resolve_with_registry`. The realm says so in its `.remargin.yaml`:
+
+```yaml
+mode: strict
+registry: supplied
+```
+
+The command line and `remargin mcp` cannot reach that registry, so they refuse to work in that folder and in every folder below it, even when a `.remargin-registry.yaml` is there. `supplied` is the only value.
+
 ### Enforcement modes
 
 | Mode | Registry Required | Signatures Required | Description |

@@ -1130,6 +1130,7 @@ fn project_cp(
     let caller = cfg.caller_info();
     pre_mutate_check_for_caller(system, "cp", &dst_resolved, &caller)?;
     pre_mutate_check_for_caller(system, "cp", &src_resolved, &caller)?;
+    cfg.ensure_can_write(system, &dst_resolved)?;
 
     if dst_exists && !force {
         anyhow::bail!(
@@ -1329,6 +1330,10 @@ fn project_mv(
 
     run_mv_pre_mutate_checks(system, cfg, &src_resolved, &dst_resolved, src_exists)?;
     let already_settled = noop_same_path || idempotent_already_settled;
+    if !already_settled {
+        cfg.ensure_can_write(system, &src_resolved)?;
+        cfg.ensure_can_write(system, &dst_resolved)?;
+    }
     check_mv_dst_overwrite(dst_exists, already_settled, force, dst)?;
 
     let nested_files_moved = if src_is_dir && src_exists {
@@ -1579,7 +1584,7 @@ fn project_one_purge_file(
     let preflight = (|| -> Result<()> {
         ensure_not_forbidden_target(path)?;
         pre_mutate_check_for_caller(system, "purge", path, &cfg.caller_info())?;
-        Ok(())
+        cfg.ensure_can_write(system, path)
     })();
 
     if let Err(err) = preflight {

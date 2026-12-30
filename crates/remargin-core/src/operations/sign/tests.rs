@@ -16,6 +16,7 @@
 
 extern crate alloc;
 
+use alloc::sync::Arc;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -24,7 +25,7 @@ use os_shim::System as _;
 use os_shim::bucket::Condition;
 use os_shim::mock::MemorySystem;
 
-use crate::config::registry::Registry;
+use crate::config::registry::{Registry, RegistryFile};
 use crate::config::{Mode, ResolvedConfig};
 use crate::crypto::{self, compute_signature};
 use crate::operations::sign::{
@@ -76,6 +77,7 @@ fn make_config(mode: Mode, identity: &str, key_path: Option<&str>) -> ResolvedCo
         key_path: key_path.map(PathBuf::from),
         mode,
         registry: Some(registry_with_alice_pubkey()),
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

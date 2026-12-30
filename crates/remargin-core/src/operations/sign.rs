@@ -148,6 +148,7 @@ pub fn sign_comments(
 ) -> Result<SignResult> {
     writer::ensure_not_forbidden_target(path)?;
     pre_mutate_check_for_caller(system, "sign", path, &config.caller_info())?;
+    config.ensure_can_write(system, path)?;
 
     let identity = config
         .identity

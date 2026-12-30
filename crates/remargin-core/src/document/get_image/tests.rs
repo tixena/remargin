@@ -1,15 +1,19 @@
 //! Tests for image sampling: option parsing, crop and downscale, the byte budget and the
 //! inputs it rejects.
 
+extern crate alloc;
+
 use super::{
     CropRegion, DEFAULT_MAX_BYTES, GetImageOptions, MIN_MAX_BYTES, OutputFormat, get_image,
 };
+use alloc::sync::Arc;
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::{ImageBuffer, Rgb, RgbImage};
 use os_shim::mock::MemorySystem;
 use std::path::Path;
 
+use crate::config::registry::RegistryFile;
 use crate::config::{Mode, ResolvedConfig};
 use crate::parser::AuthorType;
 
@@ -22,6 +26,7 @@ fn open_config() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

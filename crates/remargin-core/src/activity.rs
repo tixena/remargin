@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use tixschema::model_schema;
 
 use crate::config::registry::Registry;
-use crate::config::{ResolvedConfig, load_config_filtered_with_path, load_registry};
+use crate::config::{ResolvedConfig, load_config_filtered_with_path};
 use crate::frontmatter::read_sandbox_entries;
 use crate::parser::{self, Comment, SandboxEntry};
 use crate::wait::Wait as _;
@@ -346,7 +346,7 @@ pub fn gather_activity(
     }
     config.ensure_can_read(system, path)?;
 
-    let registry = load_registry(system, realm_anchor)?;
+    let registry = config.registry_source.registry(system, realm_anchor)?;
     let files = collect_managed_md_files(system, path, config)?;
     let mut result = ActivityResult {
         cutoff_explicit: since.is_some(),

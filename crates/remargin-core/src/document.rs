@@ -842,7 +842,7 @@ pub fn rm(
     ensure_not_forbidden_target(&resolved)?;
 
     if system.is_dir(&resolved).wait().unwrap_or(false) {
-        return rm_directory(system, &resolved).map(RmOutcome::Directory);
+        return rm_directory(system, &resolved, config).map(RmOutcome::Directory);
     }
 
     if !allowlist::is_visible(&resolved, false) {
@@ -853,6 +853,7 @@ pub fn rm(
     let existed = system.exists(&resolved).wait().unwrap_or(false);
 
     if existed {
+        config.ensure_can_write(system, &resolved)?;
         ensure_no_comments(system, &resolved)?;
         system
             .remove_file(&resolved)
@@ -896,12 +897,18 @@ fn ensure_no_comments(system: &dyn System, resolved: &Path) -> Result<()> {
 ///    (`allowlist::is_visible`) — these are the resources remargin can
 ///    see. The directories under `resolved` are kept regardless (we
 ///    remove them bottom-up); the root itself is removed last.
-/// 2. Pre-flight every visible file: forbidden-target guard + readability
+/// 2. Pre-flight the caller against the realm of `resolved` and every realm
+///    inside it, then every visible file: forbidden-target guard + readability
 ///    (`system.metadata`). A failure aborts before any deletion.
 /// 3. Delete visible files deepest-first, then directories deepest-first
 ///    via a no-force rmdir (a directory that still holds entries
 ///    remargin could not list is left in place and recorded).
-fn rm_directory(system: &dyn System, resolved: &Path) -> Result<RmDirReport> {
+fn rm_directory(
+    system: &dyn System,
+    resolved: &Path,
+    config: &ResolvedConfig,
+) -> Result<RmDirReport> {
+    config.ensure_can_write(system, resolved)?;
     let entries = system
         .walk_dir(resolved, false, false)
         .wait()
@@ -1082,6 +1089,11 @@ fn write_content(
 
     if !allowlist::is_visible(&resolved, false) {
         bail!("{}", allowlist::not_visible_message(path));
+    }
+
+    // The markdown path below checks the caller in `commit_markdown`.
+    if opts.binary || opts.raw || !is_markdown_extension(&resolved) {
+        config.ensure_can_write(system, &resolved)?;
     }
 
     if opts.binary {

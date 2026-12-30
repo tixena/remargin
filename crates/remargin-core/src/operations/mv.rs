@@ -245,6 +245,8 @@ pub fn mv(
     pre_mutate_check_for_caller(system, "mv", &src_resolved, &caller)?;
     pre_mutate_check_for_caller(system, "mv", &dst_resolved, &caller)?;
     config.ensure_can_read(system, &src_resolved)?;
+    config.ensure_can_write(system, &src_resolved)?;
+    config.ensure_can_write(system, &dst_resolved)?;
 
     let dst_pre_existed = system.exists(&dst_resolved).wait().unwrap_or(false);
     if dst_pre_existed && !args.force {
@@ -459,6 +461,8 @@ fn mv_directory(
     pre_mutate_check_for_caller(system, "mv", src_resolved, caller)?;
     pre_mutate_check_for_caller(system, "mv", &dst_resolved, caller)?;
     config.ensure_can_read(system, src_resolved)?;
+    config.ensure_can_write(system, src_resolved)?;
+    config.ensure_can_write(system, &dst_resolved)?;
 
     let dst_pre_existed = system.exists(&dst_resolved).wait().unwrap_or(false);
     if dst_pre_existed && !args.force {

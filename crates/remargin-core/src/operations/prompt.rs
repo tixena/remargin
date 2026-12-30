@@ -131,6 +131,7 @@ pub fn delete(
 
     pre_mutate_check_for_caller(system, "write", &target, &config.caller_info())
         .with_context(|| format!("op-guard refused write to {}", target.display()))?;
+    config.ensure_can_write(system, &target)?;
 
     let existing = system
         .read_to_string(&target)
@@ -258,6 +259,7 @@ pub fn set(
 
     pre_mutate_check_for_caller(system, "write", &target, &config.caller_info())
         .with_context(|| format!("op-guard refused write to {}", target.display()))?;
+    config.ensure_can_write(system, &target)?;
 
     let created = !system
         .exists(&target)

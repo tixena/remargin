@@ -1,5 +1,8 @@
 //! Tests for typed prompt operations and the YAML splice helpers.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use std::path::{Path, PathBuf};
 
 use os_shim::System as _;
@@ -10,6 +13,7 @@ use super::{
     PromptListEntry, SystemPromptBlock, delete, find_block_range, list, remove_system_prompt, set,
     splice_system_prompt, starts_with_system_prompt_key,
 };
+use crate::config::registry::RegistryFile;
 use crate::config::{Mode, ResolvedConfig};
 use crate::parser::AuthorType;
 use crate::wait::Wait as _;
@@ -23,6 +27,7 @@ fn open_config() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

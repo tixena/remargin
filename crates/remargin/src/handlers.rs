@@ -5,6 +5,9 @@
 //! No grammar parsing happens here; argument structs arrive pre-destructured
 //! from the `handle_*` adapters in `dispatch`.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use std::env;
 use std::io::{Read as _, stdin as stdin_handle};
 use std::path::{Path, PathBuf};
@@ -46,6 +49,7 @@ use remargin_core::activity;
 use remargin_core::advice;
 use remargin_core::comment_style;
 use remargin_core::config::identity::{IdentityFlags, resolve_identity_report};
+use remargin_core::config::registry::{RegistryFile, RegistrySource};
 use remargin_core::config::{self, ResolvedConfig};
 use remargin_core::crypto;
 use remargin_core::display;
@@ -1142,7 +1146,7 @@ pub fn cmd_identity_show(
     json_mode: bool,
 ) -> Result<()> {
     let (flags, _assets_dir) = build_identity_flags(system, identity_args, None)?;
-    let report = resolve_identity_report(system, cwd, &flags)?;
+    let report = resolve_identity_report(system, cwd, &flags, Arc::new(RegistryFile::default()))?;
     render::render_identity_report(sinks, &report, json_mode)
 }
 
@@ -1259,7 +1263,14 @@ pub fn cmd_doctor(
         Some(csv) => permissions_doctor::CheckName::parse_set(csv)?,
         None => permissions_doctor::CheckName::all(),
     };
-    let report = permissions_doctor::run_doctor(system, cwd, &user_settings_path, &checks)?;
+    let registry_source: Arc<dyn RegistrySource> = Arc::new(RegistryFile::default());
+    let report = permissions_doctor::run_doctor(
+        system,
+        cwd,
+        &user_settings_path,
+        &checks,
+        &registry_source,
+    )?;
     if output_args.json {
         let value = serde_json::to_value(&report).context("serializing doctor report")?;
         print_output(sinks, true, &value)?;

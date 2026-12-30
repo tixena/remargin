@@ -1,11 +1,15 @@
 //! Tests for the cross-document text search engine.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use core::fmt::Write as _;
 use std::path::Path;
 
 use os_shim::mock::MemorySystem;
 use serde_json::json;
 
+use crate::config::registry::RegistryFile;
 use crate::config::{Mode, ResolvedConfig};
 use crate::parser;
 use crate::parser::AuthorType;
@@ -24,6 +28,7 @@ fn open_config() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

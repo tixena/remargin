@@ -11,6 +11,9 @@
 //!    candidate `.remargin.yaml`'s corresponding field; missing field in
 //!    the file never matches a concrete value in the flag.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use core::fmt;
 use std::path::{Path, PathBuf};
 
@@ -20,8 +23,12 @@ use os_shim::System;
 use serde::Serialize;
 use tixschema::model_schema;
 
-use crate::config::registry::{Registry, RegistryParticipantStatus};
-use crate::config::{Config, Mode, ResolvedConfig, parse_author_type, resolve_key_path};
+use crate::config::registry::{
+    Registry, RegistryFileFault, RegistryParticipantStatus, RegistrySource,
+};
+use crate::config::{
+    Config, Mode, ResolvedConfig, parse_author_type, registry_anchor, resolve_key_path,
+};
 use crate::parser::AuthorType;
 use crate::wait::Wait as _;
 
@@ -225,13 +232,22 @@ pub fn resolve_identity(
 ///
 /// # Errors
 ///
-/// Resolver errors other than the walk-exhaust soft miss.
+/// Resolver errors other than the walk-exhaust soft miss, and, whatever the flags, a realm whose
+/// registry is supplied to another program or a failure of a `registry_source` other than the
+/// registry file.
 pub fn resolve_identity_report(
     system: &dyn System,
     cwd: &Path,
     flags: &IdentityFlags,
+    registry_source: Arc<dyn RegistrySource>,
 ) -> Result<IdentityReport> {
-    match ResolvedConfig::resolve(system, cwd, flags, None) {
+    let registry = match registry_source.registry(system, registry_anchor(cwd, flags)) {
+        Err(err) if flags.is_empty() && err.is::<RegistryFileFault>() => {
+            return Ok(IdentityReport::not_found());
+        }
+        answer => answer?,
+    };
+    match ResolvedConfig::resolve_loaded(system, cwd, flags, None, registry, registry_source) {
         Ok(cfg) => Ok(IdentityReport::from_resolved(&cfg)),
         Err(err) if flags.is_empty() || looks_like_walk_miss(&err) => {
             Ok(IdentityReport::not_found())

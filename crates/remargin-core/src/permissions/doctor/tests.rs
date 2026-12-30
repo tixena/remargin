@@ -1,5 +1,8 @@
 //! Unit tests for [`crate::permissions::doctor`].
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -7,6 +10,7 @@ use os_shim::System;
 use os_shim::mock::MemorySystem;
 use serde_json::json;
 
+use crate::config::registry::{RegistryFile, RegistrySource};
 use crate::permissions::doctor::{
     CheckName, DoctorFinding, DoctorFindingDraft, DoctorReport, DoctorReportDraft, FindingKind,
     Severity, render_doctor_prompt, render_doctor_text,
@@ -33,7 +37,18 @@ fn run_doctor(
     cwd: &Path,
     user_settings_file: &Path,
 ) -> anyhow::Result<DoctorReport> {
-    super::run_doctor(system, cwd, user_settings_file, &CheckName::all())
+    run_checks(system, cwd, user_settings_file, &CheckName::all())
+}
+
+/// [`run_doctor`](super::run_doctor) with the given checks, over the registry file.
+fn run_checks(
+    system: &dyn System,
+    cwd: &Path,
+    user_settings_file: &Path,
+    checks: &HashSet<CheckName>,
+) -> anyhow::Result<DoctorReport> {
+    let registry_source: Arc<dyn RegistrySource> = Arc::new(RegistryFile);
+    super::run_doctor(system, cwd, user_settings_file, checks, &registry_source)
 }
 
 /// Settings carrying both enforcement hooks — the fully-configured, clean
@@ -327,7 +342,7 @@ fn path_relative_findings_follow_their_check_selection() {
         &format!("remargin {SESSION_HOOK_SUBCOMMAND}"),
     );
     let system = mock_with_file("/home/u/.claude/settings.json", &settings);
-    let report = super::run_doctor(
+    let report = run_checks(
         &system,
         Path::new("/r"),
         Path::new("/home/u/.claude/settings.json"),
@@ -1501,7 +1516,7 @@ fn kinds(report: &DoctorReport) -> Vec<FindingKind> {
 #[test]
 fn default_selection_runs_every_check() {
     let system = guard_missing_and_leftover_mock();
-    let report = super::run_doctor(
+    let report = run_checks(
         &system,
         Path::new("/r"),
         Path::new("/home/u/.claude/settings.json"),
@@ -1521,7 +1536,7 @@ fn single_check_selection_suppresses_other_findings() {
     let system = guard_missing_and_leftover_mock();
     let mut checks = HashSet::new();
     checks.insert(CheckName::LeftoverRules);
-    let report = super::run_doctor(
+    let report = run_checks(
         &system,
         Path::new("/r"),
         Path::new("/home/u/.claude/settings.json"),
@@ -1541,7 +1556,7 @@ fn multiple_check_selection_runs_exactly_those() {
     let checks: HashSet<CheckName> = [CheckName::Hook, CheckName::SessionGuard]
         .into_iter()
         .collect();
-    let report = super::run_doctor(
+    let report = run_checks(
         &system,
         Path::new("/r"),
         Path::new("/home/u/.claude/settings.json"),
@@ -1574,7 +1589,7 @@ fn hook_gate_short_circuits_silently_when_deselected() {
     let system = mock_with_files(&[]);
     let mut checks = HashSet::new();
     checks.insert(CheckName::SessionGuard);
-    let report = super::run_doctor(
+    let report = run_checks(
         &system,
         Path::new("/r"),
         Path::new("/home/u/.claude/settings.json"),
@@ -1593,7 +1608,7 @@ fn hook_gate_short_circuits_silently_when_deselected() {
 #[test]
 fn hook_gate_reports_when_selected() {
     let system = mock_with_files(&[]);
-    let report = super::run_doctor(
+    let report = run_checks(
         &system,
         Path::new("/r"),
         Path::new("/home/u/.claude/settings.json"),
@@ -1647,7 +1662,7 @@ fn goose_hooks_json(command: &str) -> String {
 }
 
 fn run_goose_doctor(system: &dyn System) -> DoctorReport {
-    super::run_doctor(
+    run_checks(
         system,
         Path::new("/r"),
         Path::new("/home/u/.claude/settings.json"),
@@ -1748,7 +1763,7 @@ fn goose_guard_check_is_selectable_by_slug() {
 
     let selected = CheckName::parse_set("goose-guard").unwrap();
     assert!(selected.contains(&CheckName::GooseGuard));
-    let report = super::run_doctor(
+    let report = run_checks(
         &system,
         Path::new("/r"),
         Path::new("/home/u/.claude/settings.json"),
@@ -1758,7 +1773,7 @@ fn goose_guard_check_is_selectable_by_slug() {
     assert_eq!(kinds(&report), vec![FindingKind::GooseGuardMissing]);
 
     let other = CheckName::parse_set("session-guard").unwrap();
-    let deselected = super::run_doctor(
+    let deselected = run_checks(
         &system,
         Path::new("/r"),
         Path::new("/home/u/.claude/settings.json"),
@@ -1893,7 +1908,7 @@ fn goose_session_guard_check_is_selectable_by_slug() {
 
     let selected = CheckName::parse_set("goose-session-guard").unwrap();
     assert!(selected.contains(&CheckName::GooseSessionGuard));
-    let report = super::run_doctor(
+    let report = run_checks(
         &system,
         Path::new("/r"),
         Path::new("/home/u/.claude/settings.json"),
@@ -1903,7 +1918,7 @@ fn goose_session_guard_check_is_selectable_by_slug() {
     assert_eq!(kinds(&report), vec![FindingKind::GooseSessionGuardMissing]);
 
     let other = CheckName::parse_set("goose-guard").unwrap();
-    let deselected = super::run_doctor(
+    let deselected = run_checks(
         &system,
         Path::new("/r"),
         Path::new("/home/u/.claude/settings.json"),

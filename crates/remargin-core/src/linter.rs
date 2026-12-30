@@ -16,7 +16,7 @@ use serde::Serialize;
 use tixschema::model_schema;
 
 use crate::config::permissions::resolve::lint_permissions_in_parents;
-use crate::config::{Mode, ResolvedConfig, load_registry, resolve_mode};
+use crate::config::{Mode, ResolvedConfig, resolve_mode};
 use crate::wait::Wait as _;
 
 const REQUIRED_REMARGIN_FIELDS: &[&str] = &["id", "author", "type", "ts", "checksum"];
@@ -169,8 +169,8 @@ pub fn lint(content: &str) -> Result<Vec<LintError>> {
 ///
 /// # Errors
 ///
-/// I/O failure reading the doc or walking the parent chain, or a refusal
-/// from the realm's read gate.
+/// I/O failure reading the doc or walking the parent chain, a refusal
+/// from the realm's read gate, or a registry that cannot be read.
 pub fn lint_doc(
     system: &dyn System,
     doc_path: &Path,
@@ -198,12 +198,12 @@ pub fn lint_doc(
         .map_or_else(|| doc_path.to_path_buf(), Path::to_path_buf);
     let permissions = lint_permissions_in_parents(system, &walk_anchor)?;
 
-    // Only in registered/strict mode with a registry. Config errors are skipped here: the
-    // permissions pass already reports them.
+    // Only in registered/strict mode with a registry. An error of `resolve_mode` is skipped: the
+    // permissions pass already reports it. Nothing else reports one of the registry.
     let mut recipient_findings: Vec<LintErrorView> = Vec::new();
     if let Ok(resolved_mode) = resolve_mode(system, &walk_anchor)
         && matches!(resolved_mode.mode, Mode::Registered | Mode::Strict)
-        && let Ok(Some(registry)) = load_registry(system, &walk_anchor)
+        && let Some(registry) = config.registry_source.registry(system, &walk_anchor)?
     {
         let doc = parser::parse(&content)?;
         for cm in doc.comments() {

@@ -381,6 +381,7 @@ fn add_one(
 ) -> Result<bool> {
     ensure_not_forbidden_target(file)?;
     pre_mutate_check_for_caller(system, "sandbox-add", file, &config.caller_info())?;
+    config.ensure_can_write(system, file)?;
     ensure_markdown(file)?;
     let mut doc = parser::parse_file(system, file)?;
     let mut entries = frontmatter::read_sandbox_entries(&doc)?;
@@ -410,6 +411,7 @@ fn remove_one(
 ) -> Result<bool> {
     ensure_not_forbidden_target(file)?;
     pre_mutate_check_for_caller(system, "sandbox-remove", file, &config.caller_info())?;
+    config.ensure_can_write(system, file)?;
     ensure_markdown(file)?;
     let mut doc = parser::parse_file(system, file)?;
     let mut entries = frontmatter::read_sandbox_entries(&doc)?;

@@ -5,13 +5,14 @@
 
 extern crate alloc;
 
+use alloc::sync::Arc;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use os_shim::System as _;
 use os_shim::mock::MemorySystem;
 
-use crate::config::registry::Registry;
+use crate::config::registry::{Registry, RegistryFile};
 use crate::config::{Mode, ResolvedConfig};
 use crate::crypto;
 use crate::operations::batch::{BatchCommentOp, batch_comment};
@@ -174,6 +175,7 @@ fn make_config(mode: Mode, registry: Option<Registry>) -> ResolvedConfig {
         key_path: None,
         mode,
         registry,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

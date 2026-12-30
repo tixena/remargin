@@ -4,6 +4,7 @@
 extern crate alloc;
 
 use alloc::collections::BTreeSet;
+use alloc::sync::Arc;
 use core::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -12,6 +13,7 @@ use image::{Rgb, RgbImage};
 use os_shim::mock::MemorySystem;
 use serde_json::{Value, json};
 
+use crate::config::registry::RegistryFile;
 use crate::config::{Mode, ResolvedConfig};
 use crate::mcp::handlers::Server;
 use crate::mcp::host;
@@ -65,6 +67,7 @@ fn agent_config() -> ResolvedConfig {
         key_path: Some(PathBuf::from("/keys/ed25519")),
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

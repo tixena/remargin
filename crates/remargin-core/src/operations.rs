@@ -206,7 +206,7 @@ fn validate_and_normalize_kinds(remargin_kind: &[String]) -> Result<Option<Vec<S
 /// Additional recipients passed by the caller are appended in input
 /// order, with duplicates (including duplicates of the parent author)
 /// removed. Root comments (no `reply_to`) use `caller_to` verbatim.
-fn build_effective_to(
+pub(crate) fn build_effective_to(
     doc: &ParsedDocument,
     reply_to: Option<&str>,
     caller_to: &[String],
@@ -289,6 +289,7 @@ pub fn ack_comments(
 ) -> Result<()> {
     writer::ensure_not_forbidden_target(path)?;
     pre_mutate_check(system, "ack", path)?;
+    config.ensure_can_write(system, path)?;
 
     let identity = config
         .identity
@@ -346,6 +347,7 @@ pub fn react(
 ) -> Result<()> {
     writer::ensure_not_forbidden_target(path)?;
     pre_mutate_check(system, "react", path)?;
+    config.ensure_can_write(system, path)?;
 
     let identity = config
         .identity
@@ -404,6 +406,7 @@ pub fn delete_comments(
         }
         pre_mutate_check_for_caller(system, "delete-own", path, &caller)?;
     }
+    config.ensure_can_write(system, path)?;
 
     let deleted_attachments: Vec<String> = comment_ids
         .iter()

@@ -8,11 +8,11 @@ pub mod system_prompt;
 #[cfg(test)]
 mod tests;
 
-#[cfg(feature = "session")]
 extern crate alloc;
 
 #[cfg(feature = "session")]
 use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
 #[cfg(feature = "session")]
 use core::time::Duration;
 use std::collections::HashMap;
@@ -24,7 +24,10 @@ use serde::Deserialize;
 
 use crate::config::permissions::Permissions;
 use crate::config::permissions::resolve::resolve_trusted_roots_for_cwd;
-use crate::config::registry::{Registry, RegistryParticipantStatus};
+use crate::config::registry::{
+    Registry, RegistryFile, RegistryFileFault, RegistryOrigin, RegistryParticipantStatus,
+    RegistrySource, RegistrySupplied,
+};
 use crate::parser::AuthorType;
 use crate::path::expand_path;
 use crate::permissions::op_guard::CallerInfo;
@@ -49,6 +52,9 @@ pub struct Config {
     /// Defaults to an empty [`Permissions`] when the file has no `permissions:` block.
     #[serde(default)]
     pub permissions: Permissions,
+    /// Absent means the registry is the nearest `.remargin-registry.yaml`.
+    #[serde(default)]
+    pub registry: Option<RegistryOrigin>,
     /// Parsed only with the `session` feature; the key is ignored without it.
     #[cfg(feature = "session")]
     #[serde(default)]
@@ -276,6 +282,8 @@ pub struct ResolvedConfig {
     pub key_path: Option<PathBuf>,
     pub mode: Mode,
     pub registry: Option<Registry>,
+    /// Where `registry` came from, asked again for each realm an operation reaches.
+    pub registry_source: Arc<dyn RegistrySource>,
     /// The `.remargin.yaml` that declared the identity; `None` for a manual declaration or when no
     /// config exists.
     pub source_path: Option<PathBuf>,
@@ -329,8 +337,8 @@ impl ResolvedConfig {
 
     /// Check if a participant is allowed to post (mode + registry enforcement).
     ///
-    /// [`Self::resolve`] runs it as a final gate; op handlers consume a pre-validated
-    /// [`ResolvedConfig`] and do not call it.
+    /// [`Self::resolve`] runs it as a final gate, and every write runs it again against the realm
+    /// it changes.
     ///
     /// # Errors
     ///
@@ -355,6 +363,16 @@ impl ResolvedConfig {
                 Ok(())
             }
         }
+    }
+
+    /// Refuse a caller the registry does not hold as an active participant of the type it
+    /// declares. A config with no identity passes.
+    fn check_admitted(&self) -> Result<()> {
+        let Some(identity) = self.identity.as_deref() else {
+            return Ok(());
+        };
+        self.can_post(identity)?;
+        self.check_declared_type(identity)
     }
 
     /// Refuse a caller whose type is not the one the registry gives `identity`. A caller that
@@ -382,6 +400,22 @@ impl ResolvedConfig {
         Ok(())
     }
 
+    /// [`Self::ensure_can_write`] for the realm that governs `folder`.
+    fn ensure_admitted_in(&self, system: &dyn System, folder: &Path) -> Result<()> {
+        let ResolvedMode { mode, source: _ } = resolve_mode(system, folder)?;
+        let registry = match self.registry_source.registry(system, folder) {
+            // An open realm consults no registry, so a broken file there refuses nobody.
+            Err(err) if mode == Mode::Open && err.is::<RegistryFileFault>() => return Ok(()),
+            answer => answer?,
+        };
+        let realm_cfg = Self {
+            mode,
+            registry,
+            ..self.clone()
+        };
+        realm_cfg.check_admitted()
+    }
+
     /// Refuse a read of `target` when its realm is strict and the caller
     /// is not an active participant of that realm's registry.
     ///
@@ -400,11 +434,40 @@ impl ResolvedConfig {
         Ok(())
     }
 
+    /// Refuse a change to `target` when the registry of its realm, as it is now, does not admit
+    /// the caller. A directory answers for its own realm and for every realm inside it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the caller is not an active participant or declares another type,
+    /// when a realm's mode or registry cannot be resolved, or when a directory cannot be walked.
+    pub(crate) fn ensure_can_write(&self, system: &dyn System, target: &Path) -> Result<()> {
+        self.ensure_admitted_in(system, target.parent().unwrap_or(target))?;
+        if !system.is_dir(target).wait().unwrap_or(false) {
+            return Ok(());
+        }
+        self.ensure_admitted_in(system, target)?;
+        let entries = system
+            .walk_dir(target, false, true)
+            .wait()
+            .with_context(|| format!("walking directory {}", target.display()))?;
+        for entry in entries {
+            if entry.is_file
+                && entry.path.ends_with(CONFIG_FILENAME)
+                && let Some(realm) = entry.path.parent()
+            {
+                self.ensure_admitted_in(system, realm)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Return a config whose mode is the mode declared by the realm
     /// containing `doc_path`. The file's realm is the sole source of
     /// truth; caller context never participates. Re-validates the
-    /// resulting config against the realm's mode so missing keys or
-    /// unregistered identities surface here, before any write.
+    /// caller against the realm's mode and its registry as they are now,
+    /// so a missing key or an identity that is unregistered or revoked
+    /// surfaces here, before any write.
     ///
     /// # Errors
     ///
@@ -415,7 +478,10 @@ impl ResolvedConfig {
     /// or the strict-mode key resolution falls through.
     pub fn escalate_for_doc(&self, system: &dyn System, doc_path: &Path) -> Result<Self> {
         let realm_cfg = self.escalate_mode_for_doc(system, doc_path)?;
-        if realm_cfg.mode != self.mode {
+        if realm_cfg.mode == self.mode {
+            // The key was checked for this mode when the config was resolved.
+            realm_cfg.check_admitted()?;
+        } else {
             realm_cfg.validate_identity().with_context(|| {
                 format!(
                     "doc {:?} is in a realm whose mode differs from the \
@@ -445,7 +511,7 @@ impl ResolvedConfig {
             mode: realm_mode,
             source: _,
         } = resolve_mode(system, realm_anchor)?;
-        let realm_registry = load_registry(system, realm_anchor)?;
+        let realm_registry = self.registry_source.registry(system, realm_anchor)?;
 
         Ok(Self {
             assets_dir: self.assets_dir.clone(),
@@ -455,6 +521,7 @@ impl ResolvedConfig {
             key_path: self.key_path.clone(),
             mode: realm_mode,
             registry: realm_registry,
+            registry_source: Arc::clone(&self.registry_source),
             source_path: self.source_path.clone(),
             trusted_roots: self.trusted_roots.clone(),
             unrestricted: self.unrestricted,
@@ -469,7 +536,7 @@ impl ResolvedConfig {
             return Ok(None);
         }
 
-        let registry = load_registry(system, anchor)?;
+        let registry = self.registry_source.registry(system, anchor)?;
         let admitted = self
             .identity
             .as_deref()
@@ -540,14 +607,19 @@ impl ResolvedConfig {
         flags: &identity::IdentityFlags,
         assets_dir_flag: Option<&str>,
     ) -> Result<Self> {
-        let ResolvedMode { mode, source: _ } = resolve_mode(system, cwd)?;
+        Self::resolve_with_registry(system, cwd, flags, assets_dir_flag, Arc::new(RegistryFile))
+    }
 
-        let registry_anchor = flags
-            .config_path
-            .as_deref()
-            .and_then(Path::parent)
-            .map_or_else(|| cwd.to_path_buf(), Path::to_path_buf);
-        let registry = load_registry(system, &registry_anchor)?;
+    /// [`Self::resolve`] once the registry is loaded.
+    pub(crate) fn resolve_loaded(
+        system: &dyn System,
+        cwd: &Path,
+        flags: &identity::IdentityFlags,
+        assets_dir_flag: Option<&str>,
+        registry: Option<Registry>,
+        registry_source: Arc<dyn RegistrySource>,
+    ) -> Result<Self> {
+        let ResolvedMode { mode, source: _ } = resolve_mode(system, cwd)?;
 
         let fields = if flags.is_empty() {
             resolve_fields_from_walk(system, cwd)?
@@ -590,6 +662,7 @@ impl ResolvedConfig {
             key_path: fields.key_path,
             mode,
             registry,
+            registry_source,
             source_path: fields.source_path,
             trusted_roots,
             unrestricted: false,
@@ -611,6 +684,30 @@ impl ResolvedConfig {
             return None;
         }
         self.key_path.as_deref()
+    }
+
+    /// [`Self::resolve`] with the participants taken from `registry_source`, here and in every
+    /// operation that receives the config. No `.remargin-registry.yaml` is read.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`Self::resolve`], and any error of `registry_source`.
+    pub fn resolve_with_registry(
+        system: &dyn System,
+        cwd: &Path,
+        flags: &identity::IdentityFlags,
+        assets_dir_flag: Option<&str>,
+        registry_source: Arc<dyn RegistrySource>,
+    ) -> Result<Self> {
+        let registry = registry_source.registry(system, registry_anchor(cwd, flags))?;
+        Self::resolve_loaded(
+            system,
+            cwd,
+            flags,
+            assets_dir_flag,
+            registry,
+            registry_source,
+        )
     }
 
     /// Enforce mode-level invariants on the current identity: registry
@@ -635,8 +732,7 @@ impl ResolvedConfig {
             return Ok(());
         };
 
-        self.can_post(identity)?;
-        self.check_declared_type(identity)?;
+        self.check_admitted()?;
 
         // `requires_signature` keeps unregistered authors, already rejected above, out of this branch.
         if self.mode == Mode::Strict && self.requires_signature(identity) && self.key_path.is_none()
@@ -707,6 +803,26 @@ struct WalkedIdentityFields {
     key_path: Option<PathBuf>,
     source_config: Option<Config>,
     source_path: Option<PathBuf>,
+}
+
+/// The only key [`load_registry`] reads from a `.remargin.yaml`.
+#[derive(Deserialize)]
+struct RegistryOnly {
+    #[serde(default)]
+    registry: Option<RegistryOrigin>,
+}
+
+/// The folder a caller's registry is looked up from: the one that declares the identity when
+/// `--config` names it, else `cwd`.
+pub(crate) fn registry_anchor<'path>(
+    cwd: &'path Path,
+    flags: &'path identity::IdentityFlags,
+) -> &'path Path {
+    flags
+        .config_path
+        .as_deref()
+        .and_then(Path::parent)
+        .unwrap_or(cwd)
 }
 
 /// The directory whose `.remargin.yaml` governs a read of `target`: a
@@ -920,8 +1036,11 @@ pub fn load_config_filtered_with_path(
 ///
 /// # Errors
 ///
-/// Returns an error if the file exists but cannot be read or parsed.
+/// Returns [`RegistrySupplied`] when a `.remargin.yaml` at or above `start_dir` says
+/// `registry: supplied`, wherever a registry file is, and an error if a file on the walk exists
+/// but cannot be read or parsed.
 pub fn load_registry(system: &dyn System, start_dir: &Path) -> Result<Option<Registry>> {
+    refuse_supplied_registry(system, start_dir)?;
     let path = find_file_upward(system, start_dir, REGISTRY_FILENAME)?;
     match path {
         Some(found) => {
@@ -935,6 +1054,30 @@ pub fn load_registry(system: &dyn System, start_dir: &Path) -> Result<Option<Reg
         }
         None => Ok(None),
     }
+}
+
+/// Refuse a folder that a `.remargin.yaml` at or above it puts under a supplied registry.
+fn refuse_supplied_registry(system: &dyn System, start_dir: &Path) -> Result<()> {
+    for folder in start_dir.ancestors() {
+        let candidate = folder.join(CONFIG_FILENAME);
+        if !system
+            .exists(&candidate)
+            .wait()
+            .with_context(|| format!("checking existence of {}", candidate.display()))?
+        {
+            continue;
+        }
+        let content = system
+            .read_to_string(&candidate)
+            .wait()
+            .with_context(|| format!("reading {}", candidate.display()))?;
+        let declared: Option<RegistryOnly> = serde_yaml::from_str(&content)
+            .with_context(|| format!("parsing {}", candidate.display()))?;
+        if declared.and_then(|only| only.registry) == Some(RegistryOrigin::Supplied) {
+            return Err(RegistrySupplied.into());
+        }
+    }
+    Ok(())
 }
 
 /// Parse the canonical lowercase name of an [`AuthorType`] (`"human"` or `"agent"`).

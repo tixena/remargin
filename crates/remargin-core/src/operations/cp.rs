@@ -154,6 +154,7 @@ pub fn cp(
     pre_mutate_check_for_caller(system, "cp", &dst_resolved, &caller)?;
     pre_mutate_check_for_caller(system, "cp", &src_resolved, &caller)?;
     config.ensure_can_read(system, &src_resolved)?;
+    config.ensure_can_write(system, &dst_resolved)?;
 
     let dst_pre_existed = system.exists(&dst_resolved).wait().unwrap_or(false);
     if dst_pre_existed && !args.force {

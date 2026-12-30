@@ -3,6 +3,9 @@
 //! Tests use the `process_request` function to exercise the JSON-RPC layer
 //! without actual stdin/stdout I/O. Every request carries the `_meta` of revision 2026-07-28.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use core::fmt::Write as _;
 use std::path::Path;
 
@@ -17,7 +20,7 @@ use os_shim::mock::MemorySystem;
 use serde_json::{Value, json};
 
 use crate::config::identity::IdentityFlags;
-use crate::config::registry::Registry;
+use crate::config::registry::{Registry, RegistryFile};
 use crate::config::{Mode, ResolvedConfig};
 use crate::mcp;
 use crate::mcp::handlers::Server;
@@ -173,6 +176,7 @@ fn test_config() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,
@@ -1793,6 +1797,7 @@ participants:
         key_path: None,
         mode: Mode::Open,
         registry: Some(registry),
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,
@@ -1870,6 +1875,7 @@ participants:
         key_path: None,
         mode: Mode::Open,
         registry: Some(registry),
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,
@@ -4987,6 +4993,7 @@ fn mcp_query_pending_for_me_errors_without_identity() {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

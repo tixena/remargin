@@ -1,5 +1,8 @@
 //! Tests for comment operations.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use core::slice::from_ref;
 use core::time::Duration;
 use std::path::{Path, PathBuf};
@@ -9,6 +12,7 @@ use os_shim::System as _;
 use os_shim::mock::MemorySystem;
 
 use crate::comment_style;
+use crate::config::registry::RegistryFile;
 use crate::config::{Mode, ResolvedConfig};
 use crate::frontmatter;
 use crate::operations::{
@@ -175,6 +179,7 @@ fn open_config() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,
@@ -215,6 +220,7 @@ participants:
         key_path: Some(PathBuf::from("/keys/ed25519")),
         mode: Mode::Open,
         registry: Some(registry),
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,
@@ -3924,6 +3930,7 @@ fn caller_config_for_recipient_tests() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

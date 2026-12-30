@@ -1,5 +1,8 @@
 //! Unit tests for [`crate::operations::mv`].
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use core::future::ready;
 use core::result;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -15,6 +18,7 @@ use os_shim::error::Result;
 use os_shim::mock::MemorySystem;
 use os_shim::{BoxFuture, FileMetadata, System, TempDirHandle, WalkEntry};
 
+use crate::config::registry::RegistryFile;
 use crate::config::{Mode, ResolvedConfig};
 use crate::operations::mv::{MvArgs, mv};
 use crate::parser::AuthorType;
@@ -218,6 +222,7 @@ fn open_config() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

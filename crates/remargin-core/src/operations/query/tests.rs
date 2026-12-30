@@ -1,9 +1,13 @@
 //! Tests for the cross-document query engine.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 use std::path::{Path, PathBuf};
 
 use os_shim::mock::MemorySystem;
 
+use crate::config::registry::RegistryFile;
 use crate::config::{Mode, ResolvedConfig};
 use crate::operations::query::{
     QueryFilter, query, render_query_plain, resolve_comment_id, to_compact_row,
@@ -19,6 +23,7 @@ fn open_config() -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,

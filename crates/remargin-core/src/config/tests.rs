@@ -1,5 +1,8 @@
 //! Tests for the config and registry loader.
 
+extern crate alloc;
+
+use alloc::sync::Arc;
 #[cfg(feature = "session")]
 use core::time::Duration;
 use std::path::Path;
@@ -14,7 +17,7 @@ use crate::wait::Wait as _;
 #[cfg(feature = "session")]
 use super::Config;
 use super::identity::IdentityFlags;
-use super::registry::RegistryParticipantStatus;
+use super::registry::{RegistryFile, RegistryParticipantStatus};
 use super::{
     Mode, ResolvedConfig, load_config, load_config_filtered, load_registry, resolve_key_path,
     resolve_mode,
@@ -966,6 +969,7 @@ fn doc_realm_open_replaces_caller_strict_mode() {
         key_path: None,
         mode: Mode::Strict,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,
@@ -1210,6 +1214,7 @@ fn read_caller(identity: Option<&str>) -> ResolvedConfig {
         key_path: None,
         mode: Mode::Open,
         registry: None,
+        registry_source: Arc::new(RegistryFile),
         source_path: None,
         trusted_roots: Vec::new(),
         unrestricted: false,
