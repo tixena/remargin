@@ -357,6 +357,31 @@ impl ResolvedConfig {
         }
     }
 
+    /// Refuse a caller whose type is not the one the registry gives `identity`. A caller that
+    /// declares none counts as human, the type its comments would carry.
+    fn check_declared_type(&self, identity: &str) -> Result<()> {
+        if self.mode == Mode::Open {
+            return Ok(());
+        }
+        let Some(participant) = self
+            .registry
+            .as_ref()
+            .and_then(|reg| reg.participants.get(identity))
+        else {
+            return Ok(());
+        };
+        let declared = self.author_type.as_ref().unwrap_or(&AuthorType::Human);
+        if participant.author_type != declared.as_str() {
+            bail!(
+                "{identity:?} is registered as type {:?}, but the caller's type is {:?} (mode: {:?})",
+                participant.author_type,
+                declared.as_str(),
+                self.mode
+            );
+        }
+        Ok(())
+    }
+
     /// Refuse a read of `target` when its realm is strict and the caller
     /// is not an active participant of that realm's registry.
     ///
@@ -589,8 +614,8 @@ impl ResolvedConfig {
     }
 
     /// Enforce mode-level invariants on the current identity: registry
-    /// membership (registered / strict) and a resolvable signing key
-    /// (strict).
+    /// membership and the registry's own `type:` (registered / strict),
+    /// and a resolvable signing key (strict).
     ///
     /// Invoked automatically by [`Self::resolve`] so every surface that
     /// produces a [`ResolvedConfig`] runs the same gate.
@@ -601,15 +626,17 @@ impl ResolvedConfig {
     /// # Errors
     ///
     /// Returns an error when the active mode is registered/strict and
-    /// the declared identity is not an active registry participant, or
-    /// when strict mode is active but no signing key is resolvable for
-    /// the registered identity.
+    /// the declared identity is not an active registry participant or
+    /// declares another type than the registry gives it, or when strict
+    /// mode is active but no signing key is resolvable for the registered
+    /// identity.
     fn validate_identity(&self) -> Result<()> {
         let Some(identity) = self.identity.as_deref() else {
             return Ok(());
         };
 
         self.can_post(identity)?;
+        self.check_declared_type(identity)?;
 
         // `requires_signature` keeps unregistered authors, already rejected above, out of this branch.
         if self.mode == Mode::Strict && self.requires_signature(identity) && self.key_path.is_none()

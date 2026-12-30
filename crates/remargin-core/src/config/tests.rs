@@ -877,6 +877,75 @@ fn resolve_bails_when_revoked_identity_in_strict_mode() {
     );
 }
 
+fn realm_with_config(config_yaml: &str) -> MemorySystem {
+    MemorySystem::new()
+        .with_env("HOME", "/home/eduardo")
+        .unwrap()
+        .with_file(Path::new("/project/.remargin.yaml"), config_yaml.as_bytes())
+        .unwrap()
+        .with_file(
+            Path::new("/project/.remargin-registry.yaml"),
+            registry_yaml().as_bytes(),
+        )
+        .unwrap()
+}
+
+fn resolve_with_config(config_yaml: &str, flags: &IdentityFlags) -> anyhow::Result<ResolvedConfig> {
+    let system = realm_with_config(config_yaml);
+    ResolvedConfig::resolve(&system, Path::new("/project"), flags, None)
+}
+
+#[test]
+fn resolve_refuses_a_type_the_registry_does_not_give_the_identity() {
+    for mode in ["registered", "strict"] {
+        let yaml = format!("identity: claude\ntype: human\nmode: {mode}\nkey: id_ed25519\n");
+        let err = resolve_with_config(&yaml, &IdentityFlags::default()).unwrap_err();
+        let msg = format!("{err}");
+        assert!(
+            msg.contains(
+                "\"claude\" is registered as type \"agent\", but the caller's type is \"human\""
+            ),
+            "{mode}: {msg}"
+        );
+    }
+}
+
+#[test]
+fn resolve_refuses_a_manual_type_the_registry_does_not_give_the_identity() {
+    let flags = IdentityFlags {
+        author_type: Some(AuthorType::Agent),
+        identity: Some(String::from("eduardo")),
+        ..IdentityFlags::default()
+    };
+    let err = resolve_with_config("mode: registered\n", &flags).unwrap_err();
+    assert!(
+        format!("{err}").contains("registered as type \"human\""),
+        "{err}"
+    );
+}
+
+/// With no type its comments would say human.
+#[test]
+fn resolve_refuses_a_registered_agent_that_declares_no_type() {
+    let yaml = "identity: claude\nmode: registered\n";
+    let err = resolve_with_config(yaml, &IdentityFlags::default()).unwrap_err();
+    assert!(
+        format!("{err}").contains("registered as type \"agent\""),
+        "{err}"
+    );
+}
+
+#[test]
+fn resolve_accepts_the_registered_type_and_any_type_in_open_mode() {
+    for yaml in [
+        "identity: claude\ntype: agent\nmode: registered\n",
+        "identity: eduardo\nmode: registered\n",
+        "identity: claude\ntype: human\nmode: open\n",
+    ] {
+        resolve_with_config(yaml, &IdentityFlags::default()).unwrap();
+    }
+}
+
 /// A file's realm decides the mode; the caller's own context takes no part.
 #[test]
 fn doc_realm_open_replaces_caller_strict_mode() {
