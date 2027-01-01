@@ -67,6 +67,24 @@ describe("focusCardInRoot", () => {
     ]);
   });
 
+  it("hands over a function that scrolls to the card again", () => {
+    const { root, events } = makeRootWithCard("abc");
+    let scrollToCard: (() => void) | undefined;
+    focusCardInRoot(
+      root,
+      "abc",
+      () => 0,
+      (scroll) => {
+        scrollToCard = scroll;
+      }
+    );
+    events.length = 0;
+    scrollToCard?.();
+    assert.deepStrictEqual(events, [
+      `scroll:${JSON.stringify({ block: "center", behavior: "smooth" })}`,
+    ]);
+  });
+
   it("returns false and emits no side effects when no card matches", () => {
     let timeoutCalls = 0;
     const root = { querySelector: () => null };

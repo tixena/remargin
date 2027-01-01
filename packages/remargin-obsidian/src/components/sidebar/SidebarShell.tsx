@@ -11,6 +11,7 @@ import type { RemarginFocusDetail } from "@/main";
 import { FilePathHeader } from "./FilePathHeader";
 import { FontScaleControl } from "./FontScaleControl";
 import { focusCardInRoot } from "./focusCard";
+import { followCard } from "./followCard";
 import { SectionHeader } from "./SectionHeader";
 
 /** Props for {@link SidebarShell}. */
@@ -65,6 +66,7 @@ export function SidebarShell({
   latestFile.current = activeFile;
   useEffect(() => {
     const target = plugin.focusEvents;
+    let stopFollowing: (() => void) | undefined;
     const handler = (event: Event) => {
       const detail = (event as CustomEvent<RemarginFocusDetail>).detail;
       if (!detail) return;
@@ -73,7 +75,11 @@ export function SidebarShell({
       const focus = () => {
         const root = rootRef.current ?? (typeof document !== "undefined" ? document : null);
         if (!root) return;
-        focusCardInRoot(root, commentId);
+        focusCardInRoot(root, commentId, undefined, (scrollToCard) => {
+          stopFollowing?.();
+          const viewport = root.querySelector<HTMLElement>("[data-radix-scroll-area-viewport]");
+          if (viewport) stopFollowing = followCard(viewport, scrollToCard);
+        });
       };
       if (sameFile) {
         focus();
@@ -86,6 +92,7 @@ export function SidebarShell({
     target.addEventListener("remargin:focus", handler);
     return () => {
       target.removeEventListener("remargin:focus", handler);
+      stopFollowing?.();
     };
   }, [plugin, onFocusFile]);
 

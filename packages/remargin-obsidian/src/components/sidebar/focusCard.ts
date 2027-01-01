@@ -29,6 +29,8 @@ export interface FocusCardCard {
  * lightweight fake root — the React `SidebarShell` calls this helper
  * inside its `useEffect` after a `remargin:focus` event arrives.
  *
+ * `onFocused` receives a function that scrolls to the card again.
+ *
  * Returns `true` when a card was found (and the side effects fired);
  * `false` when no card matched the id, in which case the call is a
  * silent no-op.
@@ -36,11 +38,14 @@ export interface FocusCardCard {
 export function focusCardInRoot(
   root: FocusCardRoot,
   commentId: string,
-  setTimeoutFn: (handler: () => void, ms: number) => unknown = (h, ms) => setTimeout(h, ms)
+  setTimeoutFn: (handler: () => void, ms: number) => unknown = (h, ms) => setTimeout(h, ms),
+  onFocused?: (scrollToCard: () => void) => void
 ): boolean {
   const card = root.querySelector(`[data-comment-id="${cssEscape(commentId)}"]`);
   if (!card) return false;
-  card.scrollIntoView({ block: "center", behavior: "smooth" });
+  const scrollToCard = () => card.scrollIntoView({ block: "center", behavior: "smooth" });
+  scrollToCard();
+  onFocused?.(scrollToCard);
   card.classList.add("remargin-highlight");
   setTimeoutFn(() => {
     card.classList.remove("remargin-highlight");
